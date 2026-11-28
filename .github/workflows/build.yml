@@ -36,12 +36,15 @@ concurrency:
   group: "pages"
   cancel-in-progress: false
 
+# 「作る仕事（build）」と「公開する仕事（deploy）」を分けている。
+# 1つの仕事の中で続けて公開すると、アップロードの0.4秒後に公開の手順が探しに行き、
+# GitHub 側の登録が間に合わず「github-pages が見つからない」で失敗することがあった
+# （2026-11-16 ごろから1日0〜3回。記事の蓄積は保存できていた）。
+# 仕事を分けると、build が全部終わってから deploy が始まるので、そのあいだに登録が済む。
+# これは GitHub の説明書にある標準の形（2026-11-29 に分けた）。
 jobs:
-  build-deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - name: ソースを取得
         uses: actions/checkout@v4
@@ -111,6 +114,14 @@ jobs:
         with:
           path: _site
 
+  # 公開する仕事。build が成功したときだけ動く（失敗したら公開中のページはそのまま）
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - name: GitHub Pages へデプロイ
         id: deploy
         uses: actions/deploy-pages@v4
