@@ -583,6 +583,20 @@
     font-size: calc(11.5px * var(--fs)); font-weight: 800; color: var(--sub);
   }
   .stocks .stab tbody.ssec i { font-style: normal; font-weight: 400; margin-left: 6px; }
+  /* 合計の欄の小さな表：取得利回り・いまの利回り・配当（年）（CODE_TASK_20 ②） */
+  .stocks .stotal .yt { border-collapse: collapse; margin: 3px 0 0; font-size: inherit; }
+  .stocks .stotal .yt th, .stocks .stotal .yt td { padding: 1px 10px 1px 0; text-align: right; font-weight: 400; white-space: nowrap; }
+  .stocks .stotal .yt tr:first-child th { color: var(--sub); font-size: calc(10.5px * var(--fs)); }
+  .stocks .stotal .yt th:first-child { text-align: left; }
+  /* 売った銘柄（CODE_TASK_20 ④）。見出しの行は押して開く。中は1銘柄2行 */
+  .stocks .stab tbody.ssold tr { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .stocks .stab > tbody.ssoldbox > tr > td { text-align: left; padding: 0 3px 6px; }
+  .stocks .stab > tbody.ssoldbox > tr > td > small { display: block; margin-top: 4px; color: var(--sub); font-weight: 400; font-size: calc(10.5px * var(--fs)); }
+  .stocks .sold-list { margin: 0; padding: 0; list-style: none; }
+  .stocks .sold-list li { padding: 5px 0; border-top: 1px dashed var(--line); font-size: calc(12px * var(--fs)); overflow: hidden; }
+  .stocks .sold-list li b { font-weight: 600; }
+  .stocks .sold-list li small { display: block; color: var(--sub); font-size: calc(11px * var(--fs)); }
+  .stocks .sold-list .tool-btn { float: right; margin-left: 6px; padding: 1px 8px; min-height: 28px; font-size: calc(11px * var(--fs)); }
   /* 選んだ期間の安値〜高値の棒と、いまの位置の点。棒は3つの区間に薄く色を分け（左＝安値圏の緑、右＝高値圏の橙。CODE_TASK_08 ⑥）、
      点も区間の色にする。棒の幅は全行で同じ（点の位置だけで見比べられるように） */
   .stocks .srange {

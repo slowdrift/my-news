@@ -1,0 +1,91 @@
+name: ウォッチ銘柄に足す（Issue から）
+
+# CODE_TASK_20 ③。スマホの設定で CSV を読み込んだとき、ウォッチ銘柄に無い銘柄があると
+# ［ウォッチに足す］が出る。押すとラベル「ウォッチ追加」・本文に銘柄コードと名前だけの Issue の書く画面が開き、
+# 利用者が送ると、ここが feeds.json の stocks に足して公開まで進める。
+# スマホに書き込みの鍵（トークン）を置かずに済むよう、改善メモと同じ Issue の仕組みを使う。
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: write   # feeds.json をコミットして push する
+  issues: write     # 結果をコメントし、閉じる
+  actions: write    # build.yml を手動起動の扱いで走らせる
+
+# 2つ続けて送られても、1つずつ順に足す
+concurrency:
+  group: watch-add
+  cancel-in-progress: false
+
+jobs:
+  add:
+    # 動くのは「ラベルがウォッチ追加」で「書いたのが利用者本人（slowdrift）」の Issue だけ。
+    # リポジトリは公開で誰でも Issue を書けるので、ほかの人の Issue は指示として扱わない（何もしない）
+    if: github.event.issue.user.login == 'slowdrift' && contains(github.event.issue.labels.*.name, 'ウォッチ追加')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE_NUMBER: ${{ github.event.issue.number }}
+      # 本文は外から書ける文なので、コマンドの中に直接埋め込まず、環境変数で渡す（命令として実行されないように）
+      ISSUE_BODY: ${{ github.event.issue.body }}
+    steps:
+      - name: ソースを取得
+        uses: actions/checkout@v4
+
+      - name: Python を準備
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      # 定期更新（build.yml）も同じリポジトリに記事の蓄積をコミットするので、push がぶつかることがある。
+      # そのときは最新を取り直し、足す処理からやり直す（3回まで）
+      - name: feeds.json に足して保存
+        id: add
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3; do
+            git fetch origin main
+            git checkout -B main origin/main
+            python tools/watch_add.py feeds.json > /tmp/add.log
+            cat /tmp/add.log
+            status=$(head -1 /tmp/add.log | cut -d' ' -f1)
+            if [ "$status" != "ok" ]; then
+              echo "status=$status" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            git add feeds.json
+            git commit -m "ウォッチ銘柄に足した（Issue #${ISSUE_NUMBER} から）"
+            if git push origin main; then
+              echo "status=ok" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "push が弾かれたので取り直します（${i}回目）"
+          done
+          echo "status=pushfail" >> "$GITHUB_OUTPUT"
+          echo "3回やり直しても保存できなかったので、feeds.json は変えていません。" > watch_add_result.txt
+
+      # GITHUB_TOKEN で push した変更では build.yml の push のきっかけが動かないので、ここから起動する
+      - name: 更新（build.yml）を起動
+        if: steps.add.outputs.status == 'ok'
+        run: gh workflow run build.yml --ref main -R "$GITHUB_REPOSITORY"
+
+      # 足せた・足すものが無かった（全部ある）ときは、結果を書いて閉じる
+      - name: Issue に結果を書いて閉じる
+        if: steps.add.outputs.status == 'ok' || steps.add.outputs.status == 'none'
+        run: |
+          gh issue comment "$ISSUE_NUMBER" -R "$GITHUB_REPOSITORY" --body-file watch_add_result.txt
+          gh issue close "$ISSUE_NUMBER" -R "$GITHUB_REPOSITORY"
+
+      # 読めるコードが無い・feeds.json が読めない・保存できなかったときは、理由を書いて開いたままにする
+      - name: Issue に理由を書く（開いたまま）
+        if: steps.add.outputs.status == 'error' || steps.add.outputs.status == 'pushfail'
+        run: gh issue comment "$ISSUE_NUMBER" -R "$GITHUB_REPOSITORY" --body-file watch_add_result.txt
+
+      # 上のどれでもない失敗（途中の手順が止まった等）
+      - name: 途中で止まったことを書く（開いたまま）
+        if: failure()
+        run: |
+          gh issue comment "$ISSUE_NUMBER" -R "$GITHUB_REPOSITORY" \
+            --body "途中で止まったので、feeds.json は変えていないはずです。記録：${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"

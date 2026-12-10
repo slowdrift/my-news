@@ -10,8 +10,9 @@
 const APP = document.getElementById("app");
 
 // 画面最下部に出す版と更新履歴。改修のたびにここへ1行足す。
-const APP_VERSION = "v1.59.0";
+const APP_VERSION = "v1.60.0";
 const CHANGELOG = [
+  ["v1.60.0", "2026-12-10", "SBI証券の「保有証券一覧」の CSV（特定預りと NISA の株）を読めるようにした。合計と各保有銘柄に、取得利回りと並べて「いまの利回り」を出す。ウォッチ銘柄に無い銘柄は［ウォッチに足す］から足せる。前回より減った銘柄は「売った銘柄」に残る（この端末だけ・損益は出さない）"],
   ["v1.59.0", "2026-11-13", "ホイミの画面に「いいこと」を足した。良かったことを書きためて、あとで読み返せる（スマホの中だけに残り、公開されない）。「いいことを読む」が出たら［読む］で開ける"],
   ["v1.58.0", "2026-11-09", "新しいカテゴリ「しま」を足した。小さな島の暮らし・民俗・方言の記事を、1日5本まで出す（観光・祭り・欠航の知らせは出さない）"],
   ["v1.57.0", "2026-11-06", "改善メモの2つのボタンを、朝刊のいちばん下（ウォッチ銘柄の下）にも置いた。設定を開かずに書ける（設定の行も残す）"],
@@ -1219,7 +1220,9 @@ function stockStrip(list) {
 // 表の列は全銘柄で同じ4つにそろえ、保有の数字はここにまとめる（CODE_TASK_08 ⑤）
 function holdLine(r) {
   return "<span>" + fmtNum(r.qty) + "株・取得 " + fmtNum(r.cost) + "円</span>"
-    + (r.yieldPct != null ? "<span>取得利回り <b>" + fmtPct(r.yieldPct) + "</b></span>" : "")
+    // 取得利回り（配当÷取得単価）と、いまの利回り（配当÷いまの株価）を並べる（CODE_TASK_20 ②）
+    + (r.yieldPct != null ? "<span>取得利回り <b>" + fmtPct(r.yieldPct) + "</b>"
+      + (r.yieldNowPct != null ? "／いま <b>" + fmtPct(r.yieldNowPct) + "</b>" : "") + "</span>" : "")
     + (r.pl != null ? '<span class="' + signCls(r.pl) + '">' + fmtYen(r.pl, true)
       + "（" + fmtPct(r.plPct, true) + "）</span>" : "");
 }
@@ -1568,8 +1571,10 @@ function stockLegend(held) {
     + row("［1〜10年］",
       "期間の切り替え。全銘柄いっしょに替わり、開くたびに1年から。"
       + "10年の安値は 2020年3〜4月（コロナの暴落）の銘柄が多く、値上がりしてきた銘柄は点が右に寄りやすい")
-    + (held ? row("○株・取得○円", "持っている銘柄の下の行：株数・取得単価・取得利回り（配当÷取得単価）・含み損益（率）")
-      + row("💼 保有", "表の上の合計：取得額→評価額、含み損益、取得利回り。株数と取得単価はこの端末だけで、公開されない") : "")
+    + (held ? row("○株・取得○円", "持っている銘柄の下の行：株数・取得単価・取得利回り（配当÷取得単価）／いま（配当÷いまの株価）・含み損益（率）")
+      + row("💼 保有", "表の上の合計：取得額→評価額、含み損益、取得利回りといまの利回りと年間の配当（配当が分かった銘柄の合計）。"
+        + "株数と取得単価は SBI証券の保有証券一覧（またはポートフォリオ）の CSV から読み、この端末だけに置いて公開しない")
+      + row("📦 売った銘柄", "CSV を読み込み直したとき、前回より減った銘柄と株数。時期は前回と今回の CSV の日付のあいだ。損益は出さない") : "")
     + "</div>";
 }
 
@@ -1580,7 +1585,7 @@ function stockLegend(held) {
 // それぞれの中は、見出しで選んだ並び（決めていなければ feeds.json の順）
 function stockBlock(list) {
   const rows = holdingRows();
-  if ((!list || !list.length) && !rows.length) return "";
+  if ((!list || !list.length) && !rows.length && !SOLD.length) return "";
   const held = {};
   rows.forEach(function (r) { held[r.code] = r; });
   const codeOf = function (s) { return String(s.code || "").replace(/\.T$/, ""); };
@@ -1595,14 +1600,12 @@ function stockBlock(list) {
       + "<div>取得 " + fmtYen(t.cost) + " → 評価 " + fmtYen(t.value) + "</div>"
       + '<div>含み損益 <b class="' + signCls(t.pl) + '">' + fmtYen(t.pl, true)
       + "（" + fmtPct(t.plPct, true) + "）</b></div>"
-      + (t.nOther && t.yieldPctH != null
-        ? "<div>取得利回り 高配当だけ <b>" + fmtPct(t.yieldPctH) + "</b>（" + t.nDivH + "銘柄）"
-          + (t.yieldPct != null ? "／全体 " + fmtPct(t.yieldPct) : "") + "</div>"
-        : (t.yieldPct != null ? "<div>取得利回り <b>" + fmtPct(t.yieldPct) + "</b>"
-          + (t.nDiv < t.n ? "（配当が分かった " + t.nDiv + "/" + t.n + "銘柄）" : "") + "</div>" : ""))
+      + yieldTable(t)
       + "<small>株数・取得単価は CSV（" + esc(shortDay(HOLD.asof)) + " 時点）。株価は "
       + esc(((window.NEWS_DATA || {}).generated_at || "").slice(5, 16).replace("-", "/"))
       + " の更新。配当は過去1年の実績。"
+      + (t.nDiv && t.nOther && t.nDivH ? "高配当だけは " + t.nDivH + "銘柄。" : "")
+      + (t.nDiv && t.nDiv < t.n ? "利回りは配当が分かった " + t.nDiv + "/" + t.n + "銘柄で計算。" : "")
       + (t.nCsv ? "ウォッチ銘柄に無い " + t.nCsv + "銘柄は CSV の現在値で計算。" : "")
       + "銘柄を押すと詳しい数字が開き、その中で役割の札（高配当・長期保有・優待）を替えられます。</small></div>";
   }
@@ -1619,7 +1622,8 @@ function stockBlock(list) {
   if (rows.length) h += sec("💼 持っている", mine.length + csvOnly.length);
   mine.forEach(function (s) { h += stockItem(s, held[codeOf(s)]); });
   csvOnly.forEach(function (r) { h += stockItem(null, r); });
-  if (rows.length && others.length) h += sec("👀 気になる", others.length);
+  h += soldSection();
+  if ((rows.length || SOLD.length) && others.length) h += sec("👀 気になる", others.length);
   others.forEach(function (s) { h += stockItem(s, null); });
   return h + "</table></section>";
 }
@@ -1740,10 +1744,11 @@ function toolbar(sources) {
       + "<li>記事の<b>👍</b>は「この発信元をもっと」の印です（既読にしません）。"
       + "<b>👎</b>は「読まずに片づける」印です（発信元の評価には数えません）</li>"
       + "<li>見出しの<b>⚠</b>は、取得できなかった配信元がある印です</li>"
-      + "<li><b>保有株</b>：SBI証券のポートフォリオの CSV を読み込むと、天気の下の株価のカードに今日の損益、"
-      + "最下部のウォッチ銘柄に銘柄ごとの損益が出ます（株数・取得単価はこの端末だけに置き、公開されません）</li>"
+      + "<li><b>保有株</b>：SBI証券の保有証券一覧（またはポートフォリオ）の CSV を読み込むと、天気の下の株価のカードに今日の損益、"
+      + "最下部のウォッチ銘柄に銘柄ごとの損益と利回りが出ます（株数・取得単価はこの端末だけに置き、公開されません）。"
+      + "前回より減った銘柄は「売った銘柄」に残ります</li>"
       + "<li><b>⬇ 書き出す</b>は、この端末だけにある記録（既読・お気に入り・👍👎など）をファイルに保存します。"
-      + "保有株は「保有株も入れる」を選んだときだけ入ります。"
+      + "保有株と売った銘柄は「保有株も入れる」を選んだときだけ入ります。"
       + "機種変更やデータを消したあとは<b>⬆ 読み込む</b>で戻せます</li>"
       + "</ul></details>"
       + "</div>";
@@ -1863,7 +1868,7 @@ let IMPORT_PREVIEW = null;   // 読み込もうとしているファイルの中
 // 中身が「名前→値」の形でないといけない記録。形が違えば読み込まない。
 const BACKUP_OBJECT_KEYS = [READ_KEY, FAV_KEY, UI_KEY, ORDER_KEY, MORNING_ORDER_KEY, GOOD_KEY, GOODED_KEY,
   BORING_KEY, OPENED_KEY, SESSION_KEY, "mynews_holdings", "mynews_roles"];
-const BACKUP_ARRAY_KEYS = [READLOG_KEY];
+const BACKUP_ARRAY_KEYS = [READLOG_KEY, "mynews_holdings_sold"];   // 売った銘柄（CODE_TASK_20 ④）は配列
 
 const HOW_LABEL = {
   open: "開いた", swipe: "右へ払った", boring: "👎つまらない",
@@ -1927,7 +1932,7 @@ function countStorage(raw) {
   [GOOD_KEY, BORING_KEY, OPENED_KEY].forEach(function (k) {
     Object.keys(obj(k)).forEach(function (s) { srcs[s] = 1; });
   });
-  const known = [READ_KEY, FAV_KEY, READLOG_KEY, GOOD_KEY, BORING_KEY, OPENED_KEY, HOLD_KEY];
+  const known = [READ_KEY, FAV_KEY, READLOG_KEY, GOOD_KEY, BORING_KEY, OPENED_KEY, HOLD_KEY, SOLD_KEY];
   const hold = obj(HOLD_KEY);
   return {
     // 1記事につきリンクと見出しの2つの鍵を持つので、リンクの鍵の数を記事数の目安にする
@@ -1937,6 +1942,7 @@ function countStorage(raw) {
     sources: Object.keys(srcs).length,
     // 保有株は「入っていない」と「0銘柄」を分ける（入っていなければ端末の分を残すため）
     hold: HOLD_KEY in raw ? (Array.isArray(hold.items) ? hold.items.length : 0) : null,
+    sold: SOLD_KEY in raw ? (function (v) { return Array.isArray(v) ? v.length : 0; })(decodeValue(raw[SOLD_KEY])) : null,
     other: Object.keys(raw).filter(function (k) { return known.indexOf(k) < 0; }).length,
   };
 }
@@ -2046,7 +2052,7 @@ function buildAnalysis(raw) {
 // 分析用の写し（analysis）には、選んでも入れない（読み方の分析に保有株は要らないため）。
 function buildBackup(withHoldings) {
   const raw = snapshotStorage();
-  if (!withHoldings) delete raw[HOLD_KEY];
+  if (!withHoldings) { delete raw[HOLD_KEY]; delete raw[SOLD_KEY]; }   // 売った銘柄も保有株と同じ扱い（CODE_TASK_20 ④）
   const storage = {};
   Object.keys(raw).forEach(function (k) { storage[k] = decodeValue(raw[k]); });
   return {
@@ -2061,7 +2067,7 @@ function buildBackup(withHoldings) {
       read_unknown: "蓄積から消え、何の記事か引けなかった既読の鍵。link か title_key（見出しの先頭30字・記号抜き）だけが分かる",
       sources: "発信元ごとの 👍(good)・👎(boring。v1.31.0 からは数えていない)・開いた回数(opened)",
       storage: "復元用。端末に保存している記録そのもの（⚙設定の「読み込む」で戻す）。"
-        + "保有株（mynews_holdings）は、書き出すときに選んだ場合だけ入る",
+        + "保有株（mynews_holdings）と売った銘柄（mynews_holdings_sold）は、書き出すときに選んだ場合だけ入る",
     },
     analysis: buildAnalysis(raw),
     storage: storage,
@@ -2151,14 +2157,17 @@ function replaceStorage(storage) {
 // 読み込みを確定する。直前の記録をこのタブの間だけ控えておく。
 // ファイルに保有株が入っていなければ、端末の保有株はそのまま残す
 // （置き換えなので、何もしないと「保有株を入れずに書き出したファイル」で消えてしまうため）。
+// 売った銘柄（CODE_TASK_20 ④）も同じ扱い。
 function applyBackup(storage) {
-  const myHold = lsGet(HOLD_KEY, null);
-  if (myHold !== null && !(HOLD_KEY in storage)) {
-    const merged = {};
-    Object.keys(storage).forEach(function (k) { merged[k] = storage[k]; });
-    merged[HOLD_KEY] = myHold;
-    storage = merged;
-  }
+  [HOLD_KEY, SOLD_KEY].forEach(function (key) {
+    const mine = lsGet(key, null);
+    if (mine !== null && !(key in storage)) {
+      const merged = {};
+      Object.keys(storage).forEach(function (k) { merged[k] = storage[k]; });
+      merged[key] = mine;
+      storage = merged;
+    }
+  });
   let kept = false;
   try {
     sessionStorage.setItem(BEFORE_IMPORT_KEY,
@@ -2222,7 +2231,7 @@ function backupRow() {
     + '<button class="tool-btn" type="button" id="backup-export">⬇ 書き出す</button>'
     + '<button class="tool-btn" type="button" id="backup-import">⬆ 読み込む</button>'
     // 毎回外れた状態から始める（分析のために渡すファイルへ、うっかり金額を入れないため）
-    + (HOLD ? '<label class="hold-opt"><input type="checkbox" id="backup-hold"> 保有株も入れる</label>' : "")
+    + (HOLD || SOLD.length ? '<label class="hold-opt"><input type="checkbox" id="backup-hold"> 保有株も入れる</label>' : "")
     + "</div>"
     // Android では accept で絞ると .json を選べなくなることがあるので、絞らずに中身で見分ける
     + '<input type="file" id="backup-file" hidden>';
@@ -2250,6 +2259,8 @@ function backupRow() {
       + line("👍👎・開いた数の発信元", n.sources, f.sources)
       + line("保有株", n.hold == null ? "なし" : n.hold + "銘柄",
         f.hold == null ? (n.hold == null ? "入っていない" : "入っていない（今のまま残す）") : f.hold + "銘柄")
+      + line("売った銘柄", n.sold == null ? "なし" : n.sold + "件",
+        f.sold == null ? (n.sold == null ? "入っていない" : "入っていない（今のまま残す）") : f.sold + "件")
       + line("そのほかの設定", n.other, f.other)
       + "</table>"
       + (p.info.skipped ? "<p>形の合わない記録 " + p.info.skipped + " 件は読み込みません。</p>" : "")
@@ -2262,7 +2273,7 @@ function backupRow() {
 }
 
 // ---- 保有株（この端末だけ）------------------------------------------------
-// 株数と取得単価は、どこにも公開しない。SBI証券のポートフォリオの CSV を端末に読み込み、
+// 株数と取得単価は、どこにも公開しない。SBI証券の保有証券一覧（またはポートフォリオ）の CSV を端末に読み込み、
 // 公開側のウォッチ銘柄の株価・配当（data.js）と組み合わせて、この画面の中だけで計算する。
 // ウォッチ銘柄に無い銘柄（あとで買った株など）は、CSV に書かれた現在値で代わりに計算する。
 const HOLD_KEY = "mynews_holdings";   // { asof: CSVの保存日時(ms), at: 読み込んだ時刻(ms), items: [{code, name, qty, cost, price}] }
@@ -2275,6 +2286,70 @@ function loadHoldings() {
     const v = JSON.parse(lsGet(HOLD_KEY, "null") || "null");
     return isPlainObject(v) && Array.isArray(v.items) && v.items.length ? v : null;
   } catch (e) { return null; }
+}
+
+// ---- 売った銘柄（この端末だけ。CODE_TASK_20 ④）---------------------------------
+// CSV を読み込み直すたびに保有は置き換わるので、前回あって今回ない銘柄・株数が減った銘柄を記録として残す。
+// 利用者の希望は「アーカイブのように残し、客観的な現状が分かればよい。損益はいらない」。
+// CSV に売値は無く、推定は誤解のもとになるので、損益・売値は出さない。
+// 時期も CSV に日付が無いので「前回の CSV の日付〜今回の CSV の日付のあいだ」としか言えない。
+const SOLD_KEY = "mynews_holdings_sold";   // [{ code, name, qty: 減った株数, cost: 前回の取得単価, from, to: CSVの日付(ms), at: 記録した時刻 }]
+let SOLD = loadSold();
+let SOLD_OPEN = false;   // 「売った銘柄」を開いているか（端末に覚えない）
+
+function loadSold() {
+  try {
+    const v = JSON.parse(lsGet(SOLD_KEY, "[]") || "[]");
+    return Array.isArray(v) ? v.filter(function (x) { return isPlainObject(x) && x.code && x.qty > 0; }) : [];
+  } catch (e) { return []; }
+}
+function saveSold(list) {
+  if (list.length) lsSet(SOLD_KEY, JSON.stringify(list));
+  else { try { localStorage.removeItem(SOLD_KEY); } catch (e) { /* 消せなくても続行 */ } }
+  SOLD = loadSold();
+}
+
+// 前回の保有（prev）と今回の CSV（items）を比べ、減った分を1銘柄1件にして返す
+function soldDiff(prev, items, asof) {
+  if (!prev || !Array.isArray(prev.items)) return [];
+  const now = {};
+  items.forEach(function (x) { now[x.code] = x; });
+  const out = [];
+  prev.items.forEach(function (h) {
+    const left = now[h.code] ? now[h.code].qty : 0;
+    if (left < h.qty) {
+      out.push({ code: h.code, name: h.name, qty: h.qty - left, cost: h.cost, from: prev.asof || 0, to: asof || 0 });
+    }
+  });
+  return out;
+}
+
+// 「2026/10/7」のような日付。今年の分は年を省く
+function soldDay(ms) {
+  if (!ms) return "?";
+  const d = new Date(ms);
+  return (d.getFullYear() !== new Date().getFullYear() ? d.getFullYear() + "/" : "") + (d.getMonth() + 1) + "/" + d.getDate();
+}
+
+// ウォッチ銘柄の表の「持っている」の下に置く、たたんだ一覧（見本の案A：1銘柄2行）。
+// 新しく残したものを上に。ウォッチにまだある銘柄は、いまの株価だけを並べる（差額の計算はしない）
+function soldSection() {
+  if (!SOLD.length) return "";
+  let h = '<tbody class="ssec ssold"><tr data-sold-toggle role="button" tabindex="0" aria-expanded="' + SOLD_OPEN + '">'
+    + "<td colspan=\"4\">" + (SOLD_OPEN ? "▾" : "▸") + " 📦 売った銘柄<i>" + SOLD.length + "</i></td></tr></tbody>";
+  if (!SOLD_OPEN) return h;
+  const watch = watchByCode();
+  const li = [];
+  for (let i = SOLD.length - 1; i >= 0; i--) {
+    const x = SOLD[i], w = watch[x.code];
+    li.push('<li><button class="tool-btn" type="button" data-sold-del="' + i + '">消す</button>'
+      + "<b>" + esc(x.name || x.code) + "</b>　" + fmtNum(x.qty) + "株・取得 " + fmtNum(x.cost) + "円"
+      + "<small>" + esc(soldDay(x.from) + "〜" + soldDay(x.to)) + " のあいだ"
+      + (w && w.price != null ? "・いま " + fmtNum(w.price) + "円" : "") + "</small></li>");
+  }
+  return h + '<tbody class="ssoldbox"><tr><td colspan="4"><ul class="sold-list">' + li.join("") + "</ul>"
+    + "<small>時期は、前回と今回の CSV の日付のあいだです。CSV に売値が無いので、損益は出しません。"
+    + "この端末だけの記録で、保有株の［消す］では消えません。</small></td></tr></tbody>";
 }
 
 // CSV の1行をセルに分ける（"…" の中のカンマは区切りにしない）
@@ -2301,12 +2376,16 @@ function csvNum(s) {
   return t === "" ? NaN : Number(t);
 }
 
-// SBI証券「ポートフォリオ一覧」の CSV（2026-10 の実物で形を確認）から、株式の段だけを読む。
-// 段は「株式（現物/特定預り）」のような1つだけの見出しで始まり、次の行が列名、その下が銘柄。
-// 投資信託・国債の段と「…合計」の段は読まない。同じ銘柄が2つの段にあれば足し合わせる。
+// SBI証券の CSV から、株式の段だけを読む。形は2つある（列名の行で見分ける）。
+// ・旧「ポートフォリオ一覧」（2026-10 の実物で確認）：列名は「数量」、1列目が「2685 アンドエスティＨＤ」
+// ・新「保有証券一覧」（2026-12 の実物で確認。CODE_TASK_20 ①）：列名は「保有株数」、
+//   コードは「銘柄コード」、名前は「銘柄名称」の列。段の見出しと列名のあいだに空行がある
+// 段は「株式（特定預り）」「株式（NISA預り（成長投資枠））」のような1つだけの見出しで始まり、
+// 空行を飛ばした次の行が列名、その下が銘柄。投資信託・債券の段と「…合計」の段は読まない。
+// 同じ銘柄が2つの段（特定と NISA など）にあれば足し合わせる。
 // 返り値：{ ok: true, items, skipped } か { ok: false, msg }
 function parseHoldingsCsv(text) {
-  const NG = { ok: false, msg: "SBI証券のポートフォリオの CSV ではないようです。何も変えていません。" };
+  const NG = { ok: false, msg: "SBI証券の保有証券一覧（またはポートフォリオ）の CSV ではないようです。何も変えていません。" };
   const lines = String(text == null ? "" : text).replace(/^﻿/, "").split(/\r?\n/);
   const byCode = {};
   const order = [];
@@ -2321,12 +2400,21 @@ function parseHoldingsCsv(text) {
       return;
     }
     if (!inStock || !filled.length) return;
-    if (!cols) {   // 段の見出しのすぐ下は列名
-      cols = { qty: c.indexOf("数量"), cost: c.indexOf("取得単価"), price: c.indexOf("現在値") };
+    if (!cols) {   // 段の見出しの下（空行は飛ばす）の最初の行は列名
+      const qty = c.indexOf("数量") >= 0 ? c.indexOf("数量") : c.indexOf("保有株数");
+      cols = { qty: qty, cost: c.indexOf("取得単価"), price: c.indexOf("現在値"),
+        code: c.indexOf("銘柄コード"), name: c.indexOf("銘柄名称") };
       if (cols.qty < 0 || cols.cost < 0) { cols = null; inStock = false; }
       return;
     }
-    const m = (c[0] || "").match(/^([0-9][0-9A-Z]{3})\s+(.+)$/);   // 「2685 アンドエスティＨＤ」
+    // コードと名前：新しい形は別々の列、旧い形は1列目に「2685 アンドエスティＨＤ」
+    let m = null;
+    if (cols.code >= 0) {
+      const code = (c[cols.code] || "").toUpperCase();
+      if (/^[0-9][0-9A-Z]{3}$/.test(code)) m = [null, code, (cols.name >= 0 && c[cols.name]) || code];
+    } else {
+      m = (c[0] || "").match(/^([0-9][0-9A-Z]{3})\s+(.+)$/);
+    }
     const qty = csvNum(c[cols.qty]), cost = csvNum(c[cols.cost]);
     const price = cols.price >= 0 ? csvNum(c[cols.price]) : NaN;
     if (!m || !(qty > 0) || !(cost > 0)) { skipped += 1; return; }
@@ -2393,6 +2481,7 @@ function holdingRows() {
       pl: value != null ? value - costTotal : null,
       plPct: value != null && costTotal ? (value - costTotal) / costTotal * 100 : null,
       yieldPct: div != null && h.cost ? div / h.cost * 100 : null,
+      yieldNowPct: div != null && price ? div / price * 100 : null,   // いまの利回り＝1株配当÷いまの株価
     };
   });
 }
@@ -2400,9 +2489,10 @@ function holdingRows() {
 // 合計。取得利回りは「配当が分かった銘柄」だけで出し、何銘柄分かを添える
 // （配当の記録が無い銘柄は、無配なのか取れなかったのか見分けられないため）。
 // 役割が高配当の銘柄だけの取得利回りも出す（長期保有・優待が合計を押し下げないように）。
+// いまの利回り（CODE_TASK_20 ②）も同じ銘柄で出す：配当×株数の合計 ÷ いまの株価×株数の合計
 function holdingTotals(rows) {
-  const t = { n: rows.length, cost: 0, value: 0, nDiv: 0, divSum: 0, divCost: 0, nCsv: 0,
-    nOther: 0, nDivH: 0, divSumH: 0, divCostH: 0 };
+  const t = { n: rows.length, cost: 0, value: 0, nDiv: 0, divSum: 0, divCost: 0, divValue: 0, nCsv: 0,
+    nOther: 0, nDivH: 0, divSumH: 0, divCostH: 0, divValueH: 0 };
   rows.forEach(function (r) {
     if (r.value == null) return;
     t.cost += r.costTotal;
@@ -2410,15 +2500,34 @@ function holdingTotals(rows) {
     if (r.fromCsv) t.nCsv += 1;
     if (r.role !== "div") t.nOther += 1;
     if (r.div != null) {
-      t.nDiv += 1; t.divSum += r.div * r.qty; t.divCost += r.costTotal;
-      if (r.role === "div") { t.nDivH += 1; t.divSumH += r.div * r.qty; t.divCostH += r.costTotal; }
+      t.nDiv += 1; t.divSum += r.div * r.qty; t.divCost += r.costTotal; t.divValue += r.value;
+      if (r.role === "div") {
+        t.nDivH += 1; t.divSumH += r.div * r.qty; t.divCostH += r.costTotal; t.divValueH += r.value;
+      }
     }
   });
   t.pl = t.value - t.cost;
   t.plPct = t.cost ? t.pl / t.cost * 100 : null;
   t.yieldPct = t.divCost ? t.divSum / t.divCost * 100 : null;
   t.yieldPctH = t.divCostH ? t.divSumH / t.divCostH * 100 : null;
+  t.yieldNow = t.divValue ? t.divSum / t.divValue * 100 : null;
+  t.yieldNowH = t.divValueH ? t.divSumH / t.divValueH * 100 : null;
   return t;
+}
+
+// 合計の欄の小さな表（CODE_TASK_20 ②、見本の案B）。取得利回りといまの利回りを縦にそろえ、
+// 割合は必ず配当の額と並べる（利用者の指示）。長期保有・優待の札の銘柄があるときだけ「高配当だけ」の行を出す
+function yieldTable(t) {
+  if (!t.nDiv) return "";
+  const row = function (label, cost, now, amt, strong) {
+    const p = function (v) { return v == null ? "—" : strong ? "<b>" + fmtPct(v) + "</b>" : fmtPct(v); };
+    return "<tr><th>" + label + "</th><td>" + p(cost) + "</td><td>" + p(now) + "</td><td>" + fmtYen(amt) + "</td></tr>";
+  };
+  const both = t.nOther && t.nDivH;
+  return '<table class="yt"><tr><th></th><th>取得利回り</th><th>いまの利回り</th><th>配当（年）</th></tr>'
+    + (both ? row("高配当だけ", t.yieldPctH, t.yieldNowH, t.divSumH, true) + row("全体", t.yieldPct, t.yieldNow, t.divSum, false)
+      : row("全体", t.yieldPct, t.yieldNow, t.divSum, true))
+    + "</table>";
 }
 
 // 金額と率の書き方（上げは赤・下げは青。日本の慣習）
@@ -2438,12 +2547,28 @@ function shortDay(ms) {
   return (d.getMonth() + 1) + "/" + d.getDate();
 }
 
+// ウォッチ銘柄に無い銘柄を、少ない操作でウォッチ銘柄（公開の feeds.json）に足す（CODE_TASK_20 ③）。
+// スマホに書き込みの鍵を置くのは危ないので、改善メモと同じく Issue の書く画面を開くだけにする。
+// ラベル「ウォッチ追加」の Issue を利用者本人が送ると、GitHub Actions（watch_add.yml）が feeds.json に足す。
+// 本文は銘柄コードと銘柄名だけ（株数・取得単価は入れない。持っている銘柄の公開は利用者が了承済み 2026-12-10）
+const WATCH_ADD_LABEL = "ウォッチ追加";
+function watchAddLink(missing) {
+  const body = "マイニュースの設定から（CSV を読み込んだとき、ウォッチ銘柄に無かった銘柄）\n\n"
+    + missing.map(function (x) { return x.code + " " + x.name; }).join("\n") + "\n";
+  const url = MEMO_REPO + "/new?labels=" + encodeURIComponent(WATCH_ADD_LABEL)
+    + "&title=" + encodeURIComponent("ウォッチ銘柄に足す（" + missing.length + "銘柄）")
+    + "&body=" + encodeURIComponent(body);
+  return '<p><a class="tool-btn" href="' + esc(url) + '" target="_blank" rel="noopener">➕ ウォッチに足す</a> '
+    + "<small>GitHub の Issue を書く画面が開きます。送ると、銘柄コードと名前だけが公開され、"
+    + "数分後の更新で配当と利回りが出ます（株数・取得単価は入りません）</small></p>";
+}
+
 // 設定の中の1段。CSV を読み込むボタンと、置き換える前の確認
 function holdingsRow() {
   const n = HOLD ? HOLD.items.length : 0;
   let h = '<div class="srow backup"><span>保有株（この端末だけ・公開されません）<small>'
     + (n ? n + "銘柄（CSV " + shortDay(HOLD.asof) + " 時点の株数・取得単価）"
-      : "SBI証券のポートフォリオの CSV を読み込むと、含み損益と取得利回りを出します")
+      : "SBI証券の保有証券一覧（またはポートフォリオ）の CSV を読み込むと、含み損益と利回りを出します")
     + "</small></span>"
     + '<button class="tool-btn" type="button" id="hold-import">⬆ CSV を読み込む</button>'
     + (n ? '<button class="tool-btn" type="button" id="hold-clear">消す</button>' : "")
@@ -2461,10 +2586,16 @@ function holdingsRow() {
       + (p.asof ? "（" + esc(fmtTime(p.asof)) + " 保存）" : "")
       + "。今の端末は " + n + "銘柄です。</p>"
       + (p.skipped ? "<p>読めなかった行 " + p.skipped + " 行は入れません。</p>" : "")
+      // 置き換える前に、売った銘柄として残すものを先に見せる（CODE_TASK_20 ④）
+      + (p.sold && p.sold.length
+        ? "<p>売った銘柄として残す：<b>" + p.sold.length + "銘柄</b>（"
+          + esc(p.sold.map(function (x) { return x.name + " " + fmtNum(x.qty) + "株"; }).join("、")) + "）</p>"
+        : "")
       + (missing.length
         ? "<p>ウォッチ銘柄に無い " + missing.length + "銘柄（"
           + esc(missing.map(function (x) { return x.code + " " + x.name; }).join("、"))
           + "）は、CSV の現在値で計算し、配当は出ません。毎朝の株価と配当がほしければ、ウォッチ銘柄に足してください。</p>"
+          + watchAddLink(missing)
         : "")
       + "<p><b>置き換え</b>です。株数と取得単価は、この端末の中だけに置きます。</p>"
       + '<div class="import-btns"><button class="tool-btn on" type="button" id="hold-apply">この内容に置き換える</button>'
@@ -5320,6 +5451,25 @@ APP.addEventListener("click", function (ev) {
     window.scrollTo(0, y);
     return;
   }
+  // 「売った銘柄」を開く・閉じる、1件ずつ消す（CODE_TASK_20 ④）。開いた状態は端末に覚えない
+  if (ev.target.closest("[data-sold-toggle]")) {
+    SOLD_OPEN = !SOLD_OPEN;
+    const y = window.scrollY;
+    rerender();
+    window.scrollTo(0, y);
+    return;
+  }
+  const soldDel = ev.target.closest("[data-sold-del]");
+  if (soldDel) {
+    const i = Number(soldDel.dataset.soldDel);
+    const x = SOLD[i];
+    if (!x || !confirm("売った銘柄の記録「" + (x.name || x.code) + " " + fmtNum(x.qty) + "株」を消します。よろしいですか？")) return;
+    saveSold(SOLD.filter(function (_, j) { return j !== i; }));
+    const y = window.scrollY;
+    rerender();
+    window.scrollTo(0, y);
+    return;
+  }
   // ウォッチ銘柄の「見方」（凡例）を開く・閉じる（CODE_TASK_05 ⑤）。端末に覚えない
   if (ev.target.closest("[data-stock-legend]")) {
     STOCK_LEGEND = !STOCK_LEGEND;
@@ -5459,9 +5609,15 @@ APP.addEventListener("click", function (ev) {
     HOLD_PREVIEW = null;
     if (p && p.ok) {
       const v = { asof: p.asof || Date.now(), at: Date.now(), items: p.items };
+      // 売った銘柄は、保有を置き換える前に足しておく（CODE_TASK_20 ④）
+      const sold = (p.sold || []).map(function (x) {
+        return { code: x.code, name: x.name, qty: x.qty, cost: x.cost, from: x.from, to: x.to, at: Date.now() };
+      });
+      if (sold.length) saveSold(SOLD.concat(sold));
       lsSet(HOLD_KEY, JSON.stringify(v));
       HOLD = loadHoldings();
-      toast(HOLD ? "保有株を " + HOLD.items.length + "銘柄 読み込みました" : "保存できませんでした");
+      toast(HOLD ? "保有株を " + HOLD.items.length + "銘柄 読み込みました"
+        + (sold.length ? "（売った銘柄 " + sold.length + "）" : "") : "保存できませんでした");
     }
     rerender();
     return;
@@ -5795,13 +5951,16 @@ APP.addEventListener("change", function (ev) {
   if (!file) return;
   function show(p) { HOLD_PREVIEW = p; SETTINGS_OPEN = true; rerender(); }
   if (file.size > HOLD_FILE_MAX) {
-    show({ ok: false, msg: "ファイルが大きすぎます（ポートフォリオの CSV ではないようです）。何も変えていません。" });
+    show({ ok: false, msg: "ファイルが大きすぎます（保有証券一覧の CSV ではないようです）。何も変えていません。" });
     return;
   }
   const reader = new FileReader();
   reader.onload = function () {
     const p = parseHoldingsCsv(decodeHoldingsCsv(reader.result));
-    if (p.ok) p.asof = file.lastModified || 0;   // CSV に日付が無いので、ファイルの保存日時を「時点」にする
+    if (p.ok) {
+      p.asof = file.lastModified || 0;   // CSV に日付が無いので、ファイルの保存日時を「時点」にする
+      p.sold = soldDiff(HOLD, p.items, p.asof);   // 前回より減った銘柄（確定するまで記録しない）
+    }
     show(p);
   };
   reader.onerror = function () { show({ ok: false, msg: "ファイルを読めませんでした。何も変えていません。" }); };
