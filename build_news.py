@@ -886,6 +886,12 @@ def expand_topic(entry):
     return feeds
 
 
+def theme_name_usable(name) -> bool:
+    """テーマ名を「見出しに含まれるか」の判定に使ってよいか。
+    2文字以下（今は「しま」だけ）は「〜します」「〜しました」のようなふつうの言葉に当たるので使わない。"""
+    return bool(name) and len(name) > 2
+
+
 def load_feeds(path: Path):
     """feeds.json を読み、{カテゴリ名: [feed, ...]} の形に整える。
 
@@ -930,6 +936,10 @@ def load_feeds(path: Path):
     names = {f.get("group") or f.get("name")
              for items in feeds_by_cat.values() for f in items}
     names.discard(None)
+    # 2文字以下のテーマ名は見出しのふつうの言葉に当たるので使わない（v1.61.0）。
+    # 「しま」が「〜します」「〜しました」に当たり、ほかのテーマの記事を落としていた。
+    # 2026-12-15 時点で当てはまるのは「しま」だけ。
+    names = {n for n in names if theme_name_usable(n)}
     for items in feeds_by_cat.values():
         for f in items:
             mine = f.get("group") or f.get("name")
@@ -969,6 +979,8 @@ NG_WORDS = [
     "のプロフィール", "フォトギャラリー", "関連画像",
     "求人・転職情報", "の求人",  # 技術テーマに混じる求人広告
     "タグ記事一覧", "の記事まとめ",  # noteのタグ一覧など、記事本体でないページ
+    # WordPress のタグ一覧ページ「沢木耕太郎 アーカイブ – 3ページ目」（v1.61.0。– は全角でないダッシュ）
+    " アーカイブ – ",
 ]
 
 # 配信元名（via）で除外する低品質なサイト。
@@ -2522,7 +2534,8 @@ def main():
     # NG_WORDS 全部を当てると "Amazon"（Bedrock等）のような語で正当な記事まで
     # 消してしまうため、誤解の余地がないものだけに絞る。
     JUNK_TITLE_WORDS = ["タグ記事一覧", "関連画像", "フォトギャラリー",
-                        "求人・転職情報", "の求人"]
+                        "求人・転職情報", "の求人",
+                        " アーカイブ – "]   # WordPress のタグ一覧ページ（v1.61.0）
     # 質問サイトは「質問」であって記事ではない。見出しに社名が出ないこともあるので、
     # リンク先の住所で見分ける（実測：沢木耕太郎に「本を探しています」の質問が混入）。
     JUNK_LINK_PARTS = ["chiebukuro.yahoo.co.jp", "oshiete.goo.ne.jp", "okwave.jp",
@@ -2555,7 +2568,8 @@ def main():
 
     # 別テーマの記事が紛れ込んでいたら、消さずに本来のテーマへ移す。
     # （サイト指定検索を入れる前に貯めた分の手当て。記事自体には読む価値がある）
-    theme_names = set(archive)
+    # 2文字以下のテーマ名（今は「しま」だけ）は見出しの「します」等に当たるので使わない（v1.61.0）
+    theme_names = {n for n in archive if theme_name_usable(n)}
     moved = 0
     for g in list(archive):
         keep = []
@@ -2574,6 +2588,37 @@ def main():
         archive[g] = keep
     if moved:
         line = f"整理: 別テーマに紛れていた{moved}件を本来のテーマへ移動"
+        log_lines.append(line)
+        print(line)
+
+    # 名前が2文字以下のテーマ（今は「しま」だけ）に、上の移動で紛れ込んでいた記事を消す（v1.61.0）。
+    # 「しま」が「〜します」に当たり、Claude・茨城などの記事が「しま」へ移されていた。
+    # 元のテーマはもう分からないので、戻さずに削除する。
+    # 残すのは「どれかのフィードの必須語が見出しにある」か「直接登録した配信（離島経済新聞）の記事」。
+    # （上の必須語の当て直しは、直接登録した配信があるテーマを丸ごと飛ばすので、ここで別に当てる）
+    short_dropped = 0
+    for feeds in feeds_by_cat.values():
+        for g in {f.get("group") or f.get("name") for f in feeds}:
+            if not g or theme_name_usable(g) or g not in archive:
+                continue
+            mine = [f for f in feeds if (f.get("group") or f.get("name")) == g]
+            words = [w for f in mine for w in (f.get("require") or [])]
+            direct_hosts = {urlparse(f["url"]).netloc.lower().removeprefix("www.")
+                            for f in mine
+                            if f.get("url") and not f.get("gnews") and not f.get("site_search")}
+            if not words:
+                continue   # 必須語が無いテーマは判断できないので触らない
+            keep = []
+            for a in archive[g]:
+                t = a.get("title") or ""
+                h = host_of(a)
+                if any(w in t for w in words) or any(h == s or h.endswith("." + s) for s in direct_hosts):
+                    keep.append(a)
+                else:
+                    short_dropped += 1
+            archive[g] = keep
+    if short_dropped:
+        line = f"整理: 短いテーマ名で紛れ込んでいた{short_dropped}件を削除"
         log_lines.append(line)
         print(line)
 

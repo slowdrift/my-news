@@ -10,8 +10,9 @@
 const APP = document.getElementById("app");
 
 // 画面最下部に出す版と更新履歴。改修のたびにここへ1行足す。
-const APP_VERSION = "v1.60.0";
+const APP_VERSION = "v1.61.0";
 const CHANGELOG = [
+  ["v1.61.0", "2026-12-15", "「しま」に「〜します」の記事が紛れ込まないようにした。茨城のニュースから少年サッカーの大会結果のサイトを外した。Claude Code に Claude の本を探す検索と小見出し「📚 本」を足した。沢木耕太郎に SWITCH ONLINE（スイッチ・パブリッシング）の記事を足した。いちばん下に［📚 Kindleストア］のボタンを置いた"],
   ["v1.60.0", "2026-12-10", "SBI証券の「保有証券一覧」の CSV（特定預りと NISA の株）を読めるようにした。合計と各保有銘柄に、取得利回りと並べて「いまの利回り」を出す。ウォッチ銘柄に無い銘柄は［ウォッチに足す］から足せる。前回より減った銘柄は「売った銘柄」に残る（この端末だけ・損益は出さない）"],
   ["v1.59.0", "2026-11-13", "ホイミの画面に「いいこと」を足した。良かったことを書きためて、あとで読み返せる（スマホの中だけに残り、公開されない）。「いいことを読む」が出たら［読む］で開ける"],
   ["v1.58.0", "2026-11-09", "新しいカテゴリ「しま」を足した。小さな島の暮らし・民俗・方言の記事を、1日5本まで出す（観光・祭り・欠航の知らせは出さない）"],
@@ -2218,6 +2219,18 @@ function memoRow() {
 function memoFoot() {
   return '<div class="memofoot"><div class="mlabel">改善メモ<small>' + esc(MEMO_NOTE) + "</small></div>"
     + '<div class="mbtns">' + memoLinks() + "</div></div>";
+}
+
+// 改善メモの下の「📚 Kindleストア」（v1.61.0、CODE_TASK_21 ⑤）。電子書籍を買うときに売り場へすぐ行けるように。
+// リンク先は Amazon.co.jp の Kindle ストアのカテゴリページ。2026-12-15 に Claude が取りに行き、
+// 「Kindle本 (電子書籍) ストア・無料本・セール・ポイント還元」の題のページに着くことを確かめた。
+// 指示書の候補 kindle-dbs/storefront は「Amazon.co.jp: 本」の題のページに移るので使わなかった。
+// アフィリエイトの印や追跡用のパラメータは付けない（利用者の指示）。
+const KINDLE_STORE_URL = "https://www.amazon.co.jp/b?node=2250738051";
+function kindleFoot() {
+  return '<div class="memofoot shopfoot"><div class="mbtns">'
+    + '<a class="tool-btn" href="' + esc(KINDLE_STORE_URL) + '" target="_blank" rel="noopener noreferrer">📚 Kindleストア</a>'
+    + "</div></div>";
 }
 
 // 設定の中の1段。書き出し・読み込みのボタンと、読み込む前の確認を出す。
@@ -4857,6 +4870,7 @@ function render(data) {
 
   parts.push(stockBlock(data.stocks));
   parts.push(memoFoot());
+  parts.push(kindleFoot());
   parts.push(versionBlock(data.generated_at));
 
   if (window.console && console.table) {

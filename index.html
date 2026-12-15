@@ -475,6 +475,9 @@
   .memofoot .mlabel small { display: block; font-size: calc(10.5px * var(--fs)); opacity: .85; }
   .memofoot .mbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
   .memofoot .tool-btn { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; white-space: nowrap; }
+  /* 改善メモの下の［📚 Kindleストア］（v1.61.0）。改善メモと同じ形の小さな段 */
+  .memofoot.shopfoot { margin-top: 10px; }
+  .memofoot.shopfoot .mbtns { margin-top: 0; }
   footer.ver { margin-top: 30px; border-top: 1px solid var(--line); padding-top: 10px; }
   footer.ver summary {
     cursor: pointer; font-size: calc(11.5px * var(--fs)); color: var(--sub);

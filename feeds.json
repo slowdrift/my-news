@@ -832,7 +832,8 @@
         {
           "topic": "沢木耕太郎",
           "sites": [
-            "1101.com"
+            "1101.com",
+            "switch-pub.co.jp"
           ],
           "links": [
             {
@@ -1077,6 +1078,12 @@
           "require": [
             "沢木耕太郎"
           ]
+        },
+        {
+          "name": "沢木耕太郎（SWITCH ONLINE）",
+          "group": "沢木耕太郎",
+          "via": "SWITCH ONLINE",
+          "url": "https://www.switch-pub.co.jp/tag/%E6%B2%A2%E6%9C%A8%E8%80%95%E5%A4%AA%E9%83%8E/feed/"
         }
       ]
     },
@@ -1169,7 +1176,9 @@
             "健美家",
             "Dtimes",
             "aumo",
-            "PRESS"
+            "PRESS",
+            "Green Card",
+            "juniorsoccer-news"
           ],
           "fresh_only": 30
         },
@@ -1309,7 +1318,9 @@
             "健美家",
             "Dtimes",
             "aumo",
-            "PRESS"
+            "PRESS",
+            "Green Card",
+            "juniorsoccer-news"
           ],
           "fresh_only": 30
         },
@@ -1407,7 +1418,9 @@
             "健美家",
             "Dtimes",
             "aumo",
-            "PRESS"
+            "PRESS",
+            "Green Card",
+            "juniorsoccer-news"
           ],
           "fresh_only": 30
         },
@@ -1585,6 +1598,10 @@
             "初心者",
             "文系",
             "コードを書いたこと",
+            "入門書",
+            "教本",
+            "やさしい",
+            "仕事術",
             "プログラミング経験",
             "ノーコード",
             "業務アプリ",
@@ -1618,7 +1635,9 @@
             "Bedrock",
             "Vertex",
             "Azure",
-            "マイクロサービス"
+            "マイクロサービス",
+            "エージェント開発",
+            "専門書"
           ],
           "related_also": [
             "Claude",
@@ -1675,6 +1694,32 @@
             "Cline"
           ],
           "sections": [
+            {
+              "name": "📚 本",
+              "check": 0,
+              "words": [
+                "書籍",
+                "新刊",
+                "刊行",
+                "入門書",
+                "教本",
+                "著書",
+                "著者",
+                "技術書",
+                "書評",
+                "読書メモ",
+                "読了",
+                "電子書籍",
+                "ムック",
+                "一冊",
+                "1冊に",
+                "担当編集",
+                "出版社",
+                "出版記念",
+                "万部"
+              ],
+              "pattern": "(』|」|る本を)[^。]{0,20}発売"
+            },
             {
               "name": "📢 公式・新機能・上限",
               "check": 6,
@@ -1966,6 +2011,120 @@
           "group": "Claude Code",
           "url_env": "ALERT_CLAUDE_URL",
           "alert": true
+        },
+        {
+          "group": "Claude Code",
+          "sources": [
+            "gnews_ja"
+          ],
+          "deep": false,
+          "require": [
+            "Claude",
+            "claude",
+            "CLAUDE",
+            "クロード"
+          ],
+          "require_also": [
+            "書籍",
+            "新刊",
+            "刊行",
+            "入門書",
+            "教本",
+            "著書",
+            "技術書",
+            "書評",
+            "読書メモ",
+            "読了",
+            "電子書籍",
+            "ムック",
+            "一冊",
+            "1冊",
+            "出版",
+            "発売",
+            "本を",
+            "の本"
+          ],
+          "allow_pr": true,
+          "via_exclude": [
+            "aismiley",
+            "shift ai",
+            "dxマガジン",
+            "voix"
+          ],
+          "prefer": [
+            "非エンジニア",
+            "未経験",
+            "初心者",
+            "文系",
+            "入門書",
+            "教本",
+            "やさしい",
+            "仕事術"
+          ],
+          "demote": [
+            "SDK",
+            "エージェント開発",
+            "専門書"
+          ],
+          "topic": "Claude 書籍 発売",
+          "name": "Claude Code（本・発売）"
+        },
+        {
+          "group": "Claude Code",
+          "sources": [
+            "gnews_ja"
+          ],
+          "deep": false,
+          "require": [
+            "Claude",
+            "claude",
+            "CLAUDE",
+            "クロード"
+          ],
+          "require_also": [
+            "書籍",
+            "新刊",
+            "刊行",
+            "入門書",
+            "教本",
+            "著書",
+            "技術書",
+            "書評",
+            "読書メモ",
+            "読了",
+            "電子書籍",
+            "ムック",
+            "一冊",
+            "1冊",
+            "出版",
+            "発売",
+            "本を",
+            "の本"
+          ],
+          "allow_pr": true,
+          "via_exclude": [
+            "aismiley",
+            "shift ai",
+            "dxマガジン",
+            "voix"
+          ],
+          "prefer": [
+            "非エンジニア",
+            "未経験",
+            "初心者",
+            "文系",
+            "入門書",
+            "教本",
+            "やさしい",
+            "仕事術"
+          ],
+          "demote": [
+            "SDK",
+            "エージェント開発",
+            "専門書"
+          ],
+          "topic": "Claude 入門書 OR 教本 OR 新刊",
+          "name": "Claude Code（本・入門書）"
         },
         {
           "topic": "Claude 使い方",
